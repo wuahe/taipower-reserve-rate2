@@ -135,7 +135,12 @@ export function normalizeReadingInstantReserve(reading: ReserveReading | null): 
 function parseFromJson(json: unknown, sourceUrl: string, now: Date): ParsedReserve | null {
   const normalized = mergeOfficialRecords(json);
   const officialInstant = normalized ? parseOfficialInstantReserve(normalized, sourceUrl, now) : null;
-  if (officialInstant) return officialInstant;
+  if (officialInstant) {
+    // 昨日尖峰另外存，不混進即時數值的 candidate
+    const yesterday = collectYesterdayFields(json);
+    if (yesterday) (officialInstant.raw as Record<string, unknown>).yesterday = yesterday;
+    return officialInstant;
+  }
 
   const candidates = collectJsonCandidates(normalized ?? json, now);
   candidates.sort((a, b) => b.score - a.score);
@@ -166,6 +171,22 @@ function mergeOfficialRecords(json: unknown): Record<string, unknown> | null {
   }
 
   return Object.keys(merged).length > 0 ? merged : null;
+}
+
+function collectYesterdayFields(json: unknown): Record<string, unknown> | null {
+  if (!json || typeof json !== "object") return null;
+  const records = (json as Record<string, unknown>).records;
+  if (!Array.isArray(records)) return null;
+
+  const yesterday: Record<string, unknown> = {};
+  for (const record of records) {
+    if (record && typeof record === "object" && !Array.isArray(record)) {
+      for (const [key, value] of Object.entries(record)) {
+        if (key.startsWith("yday_")) yesterday[key] = value;
+      }
+    }
+  }
+  return Object.keys(yesterday).length > 0 ? yesterday : null;
 }
 
 function extractOfficialCandidate(raw: unknown): Record<string, unknown> | null {

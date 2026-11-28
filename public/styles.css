@@ -483,7 +483,7 @@ h1 {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-bottom: 12px;
 }
 
@@ -601,6 +601,41 @@ h1 {
   font-family: var(--num);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip .tt-note {
+  margin-top: 6px;
+  max-width: 240px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 台電公告尖峰：依燈號上色 */
+.peak-stat { cursor: help; }
+.peak-stat[data-indicator="G"] strong { color: var(--green); }
+.peak-stat[data-indicator="Y"] strong { color: var(--yellow); }
+.peak-stat[data-indicator="O"] strong { color: var(--orange); }
+.peak-stat[data-indicator="R"] strong,
+.peak-stat[data-indicator="B"] strong { color: var(--danger); }
+
+.outage-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 4px 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.outage-note[hidden] {
+  display: none;
+}
+
+.outage-note strong {
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 .empty-state {
@@ -944,10 +979,6 @@ a.low-row:focus-visible {
 
   .stat:nth-child(n + 4) {
     border-top: 1px solid var(--line);
-  }
-
-  .stat:nth-child(5) {
-    grid-column: span 2;
   }
 
   #reserve-chart {

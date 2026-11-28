@@ -18,12 +18,39 @@ export interface ReserveSummary {
   avgRate: number | null;
 }
 
+/** 台電公告的某日尖峰（取自隔天 d006020 的 yday_* 欄位） */
+export interface DailyPeak {
+  /** 台北日期 YYYY-MM-DD */
+  date: string;
+  /** 台電公告尖峰備轉容量率（%）＝（供電能力 − 尖峰負載）÷ 尖峰負載 */
+  peakRate: number;
+  reserveMw: number | null;
+  supplyMw: number | null;
+  peakLoadMw: number | null;
+  /** G／Y／O／R／B */
+  indicator: string | null;
+  sourceUrl: string;
+  createdAt: string;
+}
+
+/** 連續抓取失敗的時段 */
+export interface OutageWindow {
+  startAt: string;
+  endAt: string;
+  pointCount: number;
+  reason: string;
+  /** 最後一次失敗的原始錯誤訊息 */
+  message: string | null;
+}
+
 export interface TodayResponse {
   date: string;
   timezone: "Asia/Taipei";
   points: ReserveReading[];
   summary: ReserveSummary;
   lastFetch: ReserveReading | null;
+  dailyPeak: DailyPeak | null;
+  outages: OutageWindow[];
 }
 
 export interface LowReserveEpisode {

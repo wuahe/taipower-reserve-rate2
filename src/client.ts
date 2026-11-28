@@ -22,6 +22,25 @@ interface TodayResponse {
     avgRate: number | null;
   };
   lastFetch: ReserveReading | null;
+  dailyPeak?: DailyPeak | null;
+  outages?: OutageWindow[];
+}
+
+interface DailyPeak {
+  date: string;
+  peakRate: number;
+  reserveMw: number | null;
+  supplyMw: number | null;
+  peakLoadMw: number | null;
+  indicator: string | null;
+}
+
+interface OutageWindow {
+  startAt: string;
+  endAt: string;
+  pointCount: number;
+  reason: string;
+  message: string | null;
 }
 
 interface DatesResponse {
@@ -80,7 +99,10 @@ const els = {
   heroCard: document.querySelector<HTMLElement>("#hero-card"),
   rateLight: document.querySelector<HTMLElement>("#rate-light"),
   rateDelta: document.querySelector<HTMLElement>("#rate-delta"),
-  gaugeMarker: document.querySelector<HTMLElement>("#rate-gauge-marker")
+  gaugeMarker: document.querySelector<HTMLElement>("#rate-gauge-marker"),
+  peakRate: document.querySelector<HTMLElement>("#peak-rate"),
+  peakStat: document.querySelector<HTMLElement>("#peak-stat"),
+  outageNote: document.querySelector<HTMLElement>("#outage-note")
 };
 
 interface ChartLayout {
@@ -92,7 +114,9 @@ interface ChartLayout {
 
 const chartState: {
   points: ChartPoint[];
+  outages: OutageWindow[];
   hoverIndex: number | null;
+  hoverOutage: number | null;
   layout: ChartLayout | null;
   lastFetchStatus: "ok" | "error" | "neutral";
   selectedDate: string;
@@ -100,7 +124,9 @@ const chartState: {
   availableDates: Set<string>;
 } = {
   points: [],
+  outages: [],
   hoverIndex: null,
+  hoverOutage: null,
   layout: null,
   lastFetchStatus: "neutral",
   selectedDate: initialDate(),
@@ -137,17 +163,21 @@ window.addEventListener("resize", () => {
 });
 
 els.canvas?.addEventListener("pointermove", (event) => {
-  if (!els.canvas || chartState.points.length === 0 || !chartState.layout) return;
+  if (!els.canvas || !chartState.layout) return;
+  if (chartState.points.length === 0 && chartState.outages.length === 0) return;
   const rect = els.canvas.getBoundingClientRect();
   const x = event.clientX - rect.left;
-  const index = nearestIndexByTime(x, chartState.layout, chartState.points);
-  if (index === chartState.hoverIndex) return;
+  const outage = outageIndexAt(x, chartState.layout, chartState.outages);
+  const index = outage === null && chartState.points.length > 0 ? nearestIndexByTime(x, chartState.layout, chartState.points) : null;
+  if (index === chartState.hoverIndex && outage === chartState.hoverOutage) return;
   chartState.hoverIndex = index;
+  chartState.hoverOutage = outage;
   drawChart();
 });
 
 els.canvas?.addEventListener("pointerleave", () => {
   chartState.hoverIndex = null;
+  chartState.hoverOutage = null;
   if (els.tooltip) els.tooltip.hidden = true;
   drawChart();
 });
@@ -170,7 +200,10 @@ async function loadAndRender(showLoading = true): Promise<void> {
     const data = (await response.json()) as TodayResponse;
     const points = normalizePoints(data.points);
     chartState.points = points;
+    chartState.outages = data.outages ?? [];
     renderStats(data, points);
+    renderPeak(data.dailyPeak ?? null);
+    renderOutageNote(chartState.outages);
     renderStatus(data);
     drawChart();
   } catch (error) {
@@ -477,7 +510,8 @@ function drawChart(): void {
   ctx.clearRect(0, 0, width, height);
 
   const points = chartState.points;
-  if (points.length === 0) {
+  const outages = chartState.outages;
+  if (points.length === 0 && outages.length === 0) {
     chartState.layout = null;
     if (els.tooltip) els.tooltip.hidden = true;
     return;
@@ -506,7 +540,7 @@ function drawChart(): void {
   const toX = (iso: string) => plotLeft + ((new Date(iso).getTime() - xMin) / (xMax - xMin)) * plotWidth;
 
   // 上區刻度：餘裕率取整
-  const maxRate = Math.max(...points.map((point) => point.reserveRate));
+  const maxRate = points.length ? Math.max(...points.map((point) => point.reserveRate)) : 30;
   const rateStep = maxRate > 60 ? 20 : 10;
   const rateTicks = Math.max(2, Math.ceil((maxRate + 2) / rateStep));
   const rateMax = rateTicks * rateStep;
@@ -516,8 +550,8 @@ function drawChart(): void {
   const mwValues = points
     .flatMap((point) => [point.loadMw, point.supplyMw])
     .filter((value): value is number => typeof value === "number");
-  const mwLow = mwValues.length ? Math.min(...mwValues) : 0;
-  const mwHigh = mwValues.length ? Math.max(...mwValues) : 1;
+  const mwLow = mwValues.length ? Math.min(...mwValues) : 20_000;
+  const mwHigh = mwValues.length ? Math.max(...mwValues) : 40_000;
   const mwTicks = 4;
   const mwStep = niceStep((mwHigh * 1.03 - mwLow * 0.95) / mwTicks);
   const mwMin = Math.max(0, Math.floor((mwLow * 0.97) / mwStep) * mwStep);
@@ -590,6 +624,15 @@ function drawChart(): void {
   ctx.textBaseline = "bottom";
   ctx.fillText("10% 黃燈線", plotRight - 6, band10 - 4);
 
+  // 資料中斷區段：灰色斜線帶，橫跨上下兩區
+  drawOutages(ctx, outages, xMin, xMax, plotLeft, plotWidth, rateTop, mwBottom, compact);
+
+  if (points.length === 0) {
+    if (chartState.hoverOutage !== null) renderOutageTooltip(outages[chartState.hoverOutage], toX, (rateBottom + mwTop) / 2, width, rateTop);
+    else if (els.tooltip) els.tooltip.hidden = true;
+    return;
+  }
+
   // 下區曲線
   ctx.save();
   ctx.beginPath();
@@ -621,6 +664,11 @@ function drawChart(): void {
   ctx.restore();
 
   // 最新點或滑鼠所在點
+  if (chartState.hoverOutage !== null && outages[chartState.hoverOutage]) {
+    renderOutageTooltip(outages[chartState.hoverOutage], toX, (rateBottom + mwTop) / 2, width, rateTop);
+    return;
+  }
+
   const hovering = chartState.hoverIndex !== null;
   const activeIndex = chartState.hoverIndex ?? points.length - 1;
   const active = points[activeIndex];
@@ -801,6 +849,138 @@ function nearestIndexByTime(x: number, layout: ChartLayout, points: ChartPoint[]
     }
   });
   return best;
+}
+
+/** 滑鼠所在時間落在哪一段中斷裡；不在任何中斷內就回 null */
+function outageIndexAt(x: number, layout: ChartLayout, outages: OutageWindow[]): number | null {
+  const ratio = (x - layout.left) / Math.max(1, layout.right - layout.left);
+  const target = layout.xMin + ratio * (layout.xMax - layout.xMin);
+  const index = outages.findIndex((outage) => target >= Date.parse(outage.startAt) && target < Date.parse(outage.endAt));
+  return index >= 0 ? index : null;
+}
+
+function drawOutages(
+  ctx: CanvasRenderingContext2D,
+  outages: OutageWindow[],
+  xMin: number,
+  xMax: number,
+  plotLeft: number,
+  plotWidth: number,
+  top: number,
+  bottom: number,
+  compact: boolean
+): void {
+  for (const [index, outage] of outages.entries()) {
+    const start = Math.max(xMin, Date.parse(outage.startAt));
+    const end = Math.min(xMax, Date.parse(outage.endAt));
+    if (!(end > start)) continue;
+    const x1 = plotLeft + ((start - xMin) / (xMax - xMin)) * plotWidth;
+    const x2 = plotLeft + ((end - xMin) / (xMax - xMin)) * plotWidth;
+    const w = Math.max(2, x2 - x1);
+    const active = chartState.hoverOutage === index;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x1, top, w, bottom - top);
+    ctx.clip();
+    ctx.fillStyle = active ? "rgba(148, 163, 214, 0.16)" : "rgba(148, 163, 214, 0.09)";
+    ctx.fillRect(x1, top, w, bottom - top);
+    ctx.strokeStyle = active ? "rgba(148, 163, 214, 0.32)" : "rgba(148, 163, 214, 0.18)";
+    ctx.lineWidth = 1;
+    for (let sx = x1 - (bottom - top); sx < x2; sx += 9) {
+      line(ctx, sx, bottom, sx + (bottom - top), top);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = "rgba(148, 163, 214, 0.35)";
+    ctx.setLineDash([3, 4]);
+    line(ctx, x1, top, x1, bottom);
+    line(ctx, x1 + w, top, x1 + w, bottom);
+    ctx.setLineDash([]);
+
+    const label = "資料中斷";
+    ctx.font = `600 ${compact ? 11 : 12}px ${COLORS.font}`;
+    if (ctx.measureText(label).width + 16 <= w) {
+      const cx = x1 + w / 2;
+      const cy = top + 18;
+      const boxW = ctx.measureText(label).width + 14;
+      ctx.fillStyle = "rgba(10, 13, 28, 0.85)";
+      ctx.fillRect(cx - boxW / 2, cy - 10, boxW, 20);
+      ctx.fillStyle = "#c3c8dc";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, cx, cy);
+    }
+  }
+}
+
+function renderOutageTooltip(outage: OutageWindow, toX: (iso: string) => number, y: number, width: number, plotTop: number): void {
+  const tooltip = els.tooltip;
+  if (!tooltip) return;
+  const x = (toX(outage.startAt) + toX(outage.endAt)) / 2;
+  tooltip.hidden = false;
+  tooltip.innerHTML =
+    `<div class="tt-time">${formatOutageRange(outage)}</div>` +
+    `<div class="tt-row"><i style="background:#8088a6"></i><span>資料中斷</span><b>${outage.pointCount} 筆</b></div>` +
+    `<div class="tt-note">${escapeHtml(outage.reason)}</div>`;
+  const box = tooltip.getBoundingClientRect();
+  const left = Math.min(Math.max(8, x - box.width / 2), width - box.width - 8);
+  const top = Math.max(plotTop, Math.min(y - box.height / 2, tooltip.parentElement!.clientHeight - box.height - 8));
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+function formatOutageRange(outage: OutageWindow): string {
+  const start = new Date(outage.startAt);
+  const end = new Date(outage.endAt);
+  const sameDay = taipeiDateKey(start) === taipeiDateKey(new Date(end.getTime() - 1));
+  return sameDay
+    ? `${timeFormatter.format(start)}–${timeFormatter.format(end)}`
+    : `${fullFormatter.format(start)}–${fullFormatter.format(end)}`;
+}
+
+function renderOutageNote(outages: OutageWindow[]): void {
+  const note = els.outageNote;
+  if (!note) return;
+  if (outages.length === 0) {
+    note.hidden = true;
+    note.textContent = "";
+    return;
+  }
+  // 有中斷區段時，即使沒有成功資料也要畫出圖表，不顯示「等待第一筆成功資料」
+  if (els.empty && chartState.points.length === 0) els.empty.hidden = true;
+  note.hidden = false;
+  note.textContent = "";
+  const label = document.createElement("strong");
+  label.textContent = "資料中斷";
+  note.append(label);
+  for (const outage of outages) {
+    const item = document.createElement("span");
+    item.textContent = `${formatOutageRange(outage)}（${outage.reason}）`;
+    note.append(item);
+  }
+}
+
+const INDICATOR_TEXT: Record<string, string> = { G: "綠燈", Y: "黃燈", O: "橘燈", R: "紅燈", B: "黑燈" };
+
+function renderPeak(peak: DailyPeak | null): void {
+  setText(els.peakRate, peak ? `${peak.peakRate.toFixed(2)}%` : "--");
+  if (!els.peakStat) return;
+  els.peakStat.dataset.indicator = peak?.indicator ?? "";
+  if (!peak) {
+    els.peakStat.title = "台電隔天才公告前一天的尖峰備轉容量率";
+    return;
+  }
+  const mw = (value: number | null) => (value != null ? `${Math.round(value).toLocaleString("en-US")} MW` : "--");
+  const light = peak.indicator ? INDICATOR_TEXT[peak.indicator] ?? peak.indicator : "--";
+  els.peakStat.title =
+    `台電公告 ${peak.date.replaceAll("-", "/")} 尖峰備轉容量率 ${peak.peakRate.toFixed(2)}%（${light}）\n` +
+    `供電能力 ${mw(peak.supplyMw)}、尖峰負載 ${mw(peak.peakLoadMw)}、備轉容量 ${mw(peak.reserveMw)}\n` +
+    "公式：（供電能力 − 尖峰負載）÷ 尖峰負載，與上方即時餘裕率的算法不同";
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 }
 
 function formatRate(value: number | null): string {

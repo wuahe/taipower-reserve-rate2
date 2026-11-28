@@ -7,6 +7,7 @@ import { loadConfig } from "./config.js";
 import { Collector } from "./scheduler.js";
 import { createStore, type ReadingStore } from "./store.js";
 import { AlertNotifier } from "./alerts.js";
+import { findOutages } from "./daily.js";
 import { findLowEpisodes } from "./lowReserve.js";
 import { normalizeReadingInstantReserve } from "./taipower.js";
 import { taipeiDayRange } from "./time.js";
@@ -53,13 +54,16 @@ const server = http.createServer(async (request, response) => {
       }
 
       const day = taipeiDayRange(targetDate ?? new Date());
-      const points = (await store.today(targetDate ?? new Date())).map((point) => normalizeReadingInstantReserve(point) ?? point);
+      const readings = await store.today(targetDate ?? new Date());
+      const points = readings.map((point) => normalizeReadingInstantReserve(point) ?? point);
       const body: TodayResponse = {
         date: day.key,
         timezone: "Asia/Taipei",
         points,
         summary: summarize(points),
-        lastFetch: normalizeReadingInstantReserve(await store.lastFetch())
+        lastFetch: normalizeReadingInstantReserve(await store.lastFetch()),
+        dailyPeak: await store.dailyPeak(day.key),
+        outages: findOutages(readings)
       };
       sendJson(response, 200, body);
       return;

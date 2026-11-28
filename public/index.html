@@ -84,6 +84,7 @@
         <div class="stat"><span class="label">平均</span><strong id="avg-rate">--</strong></div>
         <div class="stat"><span class="label">筆數</span><strong id="point-count">--</strong></div>
         <div class="stat"><span class="label">最後更新</span><strong id="updated-at">--</strong></div>
+        <div class="stat peak-stat" id="peak-stat" title="台電隔天才公告前一天的尖峰備轉容量率"><span class="label">台電公告尖峰</span><strong id="peak-rate">--</strong></div>
       </section>
 
       <section class="chart-shell" aria-label="整天供電餘裕率曲線">
@@ -100,6 +101,7 @@
           <div id="chart-tooltip" class="chart-tooltip" hidden></div>
           <div id="empty-state" class="empty-state">等待第一筆成功資料</div>
         </div>
+        <p id="outage-note" class="outage-note" hidden></p>
       </section>
 
 
