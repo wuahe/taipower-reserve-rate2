@@ -30,7 +30,10 @@ export class Collector {
     if (this.running) return null;
     this.running = true;
     try {
-      const reading = await fetchTaipowerReserve(this.config.sourceUrls);
+      const reading = await fetchTaipowerReserve(this.config.sourceUrls, new Date(), {
+        relayToken: this.config.relayToken,
+        timeoutMs: this.config.sourceTimeoutMs
+      });
       await this.store.upsert(reading);
       const label = reading.status === "ok" ? `${reading.reserveRate}%` : reading.message;
       console.log(`[collector] ${reading.status} ${reading.observedAt} ${label ?? ""}`);

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeReadingInstantReserve, parseReservePayload } from "../src/taipower.js";
+import {
+  buildSourceHeaders,
+  fetchTaipowerReserve,
+  normalizeReadingInstantReserve,
+  parseReservePayload,
+  RELAY_TOKEN_HEADER
+} from "../src/taipower.js";
 import type { ReserveReading } from "../src/types.js";
 
 test("parseReservePayload parses HTML text with reserve rate", () => {
@@ -89,4 +95,38 @@ test("normalizeReadingInstantReserve recalculates old stored official readings",
   const normalized = normalizeReadingInstantReserve(reading);
   assert.equal(normalized?.reserveRate?.toFixed(2), "7.49");
   assert.equal(normalized?.reserveMw, 3048);
+});
+
+test("buildSourceHeaders sends relay token only to non-Taipower hosts", () => {
+  const relay = buildSourceHeaders("https://taipower-relay.example.run.app/opendata/d006020/001.json", "secret");
+  assert.equal(relay[RELAY_TOKEN_HEADER], "secret");
+
+  const official = buildSourceHeaders("https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json", "secret");
+  assert.equal(official[RELAY_TOKEN_HEADER], undefined);
+
+  const noToken = buildSourceHeaders("https://taipower-relay.example.run.app/opendata/d006020/001.json", null);
+  assert.equal(noToken[RELAY_TOKEN_HEADER], undefined);
+});
+
+test("fetchTaipowerReserve reports a timeout instead of hanging", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_url: string, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      // AbortSignal.timeout 的計時器不會撐住事件迴圈，這裡用一般計時器讓測試等到逾時
+      const keepAlive = setTimeout(() => {}, 1_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(init.signal?.reason);
+      });
+    })) as typeof fetch;
+  try {
+    const reading = await fetchTaipowerReserve(["https://relay.example/opendata/d006020/001.json"], new Date(), {
+      relayToken: "secret",
+      timeoutMs: 50
+    });
+    assert.equal(reading.status, "error");
+    assert.match(reading.message ?? "", /relay\.example/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

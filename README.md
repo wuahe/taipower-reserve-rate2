@@ -32,6 +32,17 @@ TypeScript 全棧網頁服務，每 10 分鐘抓取台電官方資料，記錄�
 
 若台電官方站台回傳 WAF challenge 或暫時無法解析，系統不會改抓第三方來源。
 
+### 海外主機：透過台灣中繼站
+
+自 2026-11-27 17:30 起，台電 Open Data 拒絕海外 IP 連線（東京主機出現 `fetch failed`），官網備援網址則對程式請求一律回 403。部署在台灣以外的主機時，改透過 Cloud Run `asia-east1` 上的中繼站 `taipower-relay` 抓取：
+
+| 變數 | 值 |
+| --- | --- |
+| `TAIPOWER_SOURCE_URLS` | `https://taipower-relay-937804833115.asia-east1.run.app/opendata/d006020/001.json` |
+| `TAIPOWER_RELAY_TOKEN` | 中繼站金鑰（不要提交到 git） |
+
+金鑰只會以 `x-relay-token` 標頭送給非 `taipower.com.tw` 網域的來源。中繼站回傳的 JSON 與台電原始檔相同，解析邏輯不變；它只允許抓 `d006020/001.json` 與 `d006001/001.json`，並快取 60 秒。每個來源預設 20 秒逾時（`TAIPOWER_SOURCE_TIMEOUT_MS`）。
+
 ## 計算方式
 
 本專案顯示的是「即時供電餘裕率」，不是台電預估尖峰備轉容量率。
@@ -98,6 +109,8 @@ npm start
 | `DATABASE_CONNECT_TIMEOUT_MS` | `3000` | 資料庫連線逾時。 |
 | `DATABASE_INIT_MAX_ATTEMPTS` | `3` | 啟動時資料庫連線重試次數。 |
 | `DATABASE_INIT_RETRY_DELAY_MS` | `1000` | 啟動時資料庫重試間隔。 |
+| `TAIPOWER_SOURCE_URLS` | 中繼站網址 | 海外主機必填，見「海外主機：透過台灣中繼站」。 |
+| `TAIPOWER_RELAY_TOKEN` | 中繼站金鑰 | 搭配中繼站網址使用。 |
 
 資料庫連線會優先使用 Zeabur 自動注入的分項變數，例如 `POSTGRES_HOST`、`POSTGRES_USERNAME`、`POSTGRES_PASSWORD`、`POSTGRES_DATABASE`。若沒有分項變數，才使用 `DATABASE_URL`、`POSTGRES_URI` 或 `POSTGRES_CONNECTION_STRING`。
 

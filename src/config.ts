@@ -9,6 +9,9 @@ export interface AppConfig {
   databaseInitRetryDelayMs: number;
   dataFile: string;
   sourceUrls: string[];
+  /** 台灣中繼站金鑰（TAIPOWER_RELAY_TOKEN）；海外主機透過中繼站抓台電時使用 */
+  relayToken: string | null;
+  sourceTimeoutMs: number;
   nodeEnv: string;
   /** n8n 通知中心的 Webhook 網址；沒設就不發通知 */
   notifyWebhookUrl: string | null;
@@ -99,6 +102,8 @@ export function loadConfig(): AppConfig {
     databaseInitRetryDelayMs: numberFromEnv("DATABASE_INIT_RETRY_DELAY_MS", 1000),
     dataFile: process.env.DATA_FILE?.trim() || "data/reserve-readings.json",
     sourceUrls: listFromEnv("TAIPOWER_SOURCE_URLS", defaultSourceUrls),
+    relayToken: process.env.TAIPOWER_RELAY_TOKEN?.trim() || null,
+    sourceTimeoutMs: numberFromEnv("TAIPOWER_SOURCE_TIMEOUT_MS", 20_000),
     nodeEnv: process.env.NODE_ENV?.trim() || "development",
     notifyWebhookUrl: process.env.NOTIFY_WEBHOOK_URL?.trim() || null,
     notifyWebhookToken: process.env.NOTIFY_WEBHOOK_TOKEN?.trim() || null,

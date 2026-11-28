@@ -8,19 +8,48 @@ interface ParsedReserve {
   raw: unknown;
 }
 
-export async function fetchTaipowerReserve(sourceUrls: string[], now = new Date()): Promise<ReserveReading> {
+export interface FetchOptions {
+  /** 台灣中繼站的金鑰；只會送給非台電網域的來源 */
+  relayToken?: string | null;
+  timeoutMs?: number;
+}
+
+export const RELAY_TOKEN_HEADER = "x-relay-token";
+
+export function buildSourceHeaders(sourceUrl: string, relayToken?: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    accept: "application/json,text/html;q=0.9,*/*;q=0.8",
+    "accept-language": "zh-TW,zh;q=0.9,en;q=0.8",
+    "cache-control": "no-cache",
+    pragma: "no-cache",
+    "user-agent": "Mozilla/5.0 TaipeiPowerReserve/0.1"
+  };
+  if (relayToken && !isTaipowerHost(sourceUrl)) headers[RELAY_TOKEN_HEADER] = relayToken;
+  return headers;
+}
+
+function isTaipowerHost(sourceUrl: string): boolean {
+  try {
+    const host = new URL(sourceUrl).hostname;
+    return host === "taipower.com.tw" || host.endsWith(".taipower.com.tw");
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchTaipowerReserve(
+  sourceUrls: string[],
+  now = new Date(),
+  options: FetchOptions = {}
+): Promise<ReserveReading> {
   const errors: string[] = [];
+  const timeoutMs = options.timeoutMs ?? 20_000;
 
   for (const sourceUrl of sourceUrls) {
     try {
       const response = await fetch(sourceUrl, {
-        headers: {
-          accept: "application/json,text/html;q=0.9,*/*;q=0.8",
-          "accept-language": "zh-TW,zh;q=0.9,en;q=0.8",
-          "cache-control": "no-cache",
-          pragma: "no-cache",
-          "user-agent": "Mozilla/5.0 TaipeiPowerReserve/0.1"
-        }
+        headers: buildSourceHeaders(sourceUrl, options.relayToken),
+        signal: AbortSignal.timeout(timeoutMs)
       });
       const wafAction = response.headers.get("x-amzn-waf-action");
       if (response.status === 202 && wafAction === "challenge") {
