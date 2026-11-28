@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import { taipeiDateKey, taipeiDayRange } from "./time.js";
-import type { ReserveReading } from "./types.js";
+import type { DailyPeak, ReserveReading } from "./types.js";
 
 export interface ReadingStore {
   readonly kind: "postgres" | "file";
@@ -16,14 +16,20 @@ export interface ReadingStore {
   hasNotified(key: string): Promise<boolean>;
   markNotified(key: string): Promise<void>;
   datesWithData(month: Date): Promise<string[]>;
+  /** 台電公告的每日尖峰；同一天重複寫入會覆蓋 */
+  upsertDailyPeak(peak: DailyPeak): Promise<void>;
+  dailyPeak(dateKey: string): Promise<DailyPeak | null>;
 }
 
 export class FileStore implements ReadingStore {
   readonly kind = "file";
   /** 檔案模式只用於本機開發，通知紀錄放記憶體即可 */
   private readonly notified = new Set<string>();
+  private readonly peakFilePath: string;
 
-  constructor(private readonly filePath: string) {}
+  constructor(private readonly filePath: string) {
+    this.peakFilePath = path.join(path.dirname(filePath), "daily-peaks.json");
+  }
 
   async init(): Promise<void> {
     await mkdir(path.dirname(this.filePath), { recursive: true });
@@ -79,6 +85,28 @@ export class FileStore implements ReadingStore {
     this.notified.add(key);
   }
 
+  async upsertDailyPeak(peak: DailyPeak): Promise<void> {
+    const peaks = await this.readPeaks();
+    const index = peaks.findIndex((item) => item.date === peak.date);
+    if (index >= 0) peaks[index] = peak;
+    else peaks.push(peak);
+    peaks.sort((a, b) => a.date.localeCompare(b.date));
+    await writeFile(this.peakFilePath, `${JSON.stringify(peaks, null, 2)}\n`, "utf8");
+  }
+
+  async dailyPeak(dateKey: string): Promise<DailyPeak | null> {
+    return (await this.readPeaks()).find((item) => item.date === dateKey) ?? null;
+  }
+
+  private async readPeaks(): Promise<DailyPeak[]> {
+    try {
+      const parsed = JSON.parse(await readFile(this.peakFilePath, "utf8")) as DailyPeak[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   async datesWithData(month: Date): Promise<string[]> {
     const { start, end } = taipeiMonthRange(month);
     const readings = await this.readAll();
@@ -132,6 +160,59 @@ export class PostgresStore implements ReadingStore {
         sent_at timestamptz NOT NULL DEFAULT now()
       );
     `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS daily_peaks (
+        date date PRIMARY KEY,
+        peak_rate numeric NOT NULL,
+        reserve_mw numeric,
+        supply_mw numeric,
+        peak_load_mw numeric,
+        indicator text,
+        source_url text NOT NULL,
+        created_at timestamptz NOT NULL
+      );
+    `);
+  }
+
+  async upsertDailyPeak(peak: DailyPeak): Promise<void> {
+    await this.pool.query(
+      `
+        INSERT INTO daily_peaks (date, peak_rate, reserve_mw, supply_mw, peak_load_mw, indicator, source_url, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (date) DO UPDATE SET
+          peak_rate = EXCLUDED.peak_rate,
+          reserve_mw = EXCLUDED.reserve_mw,
+          supply_mw = EXCLUDED.supply_mw,
+          peak_load_mw = EXCLUDED.peak_load_mw,
+          indicator = EXCLUDED.indicator,
+          source_url = EXCLUDED.source_url,
+          created_at = EXCLUDED.created_at;
+      `,
+      [peak.date, peak.peakRate, peak.reserveMw, peak.supplyMw, peak.peakLoadMw, peak.indicator, peak.sourceUrl, peak.createdAt]
+    );
+  }
+
+  async dailyPeak(dateKey: string): Promise<DailyPeak | null> {
+    const result = await this.pool.query(
+      `
+        SELECT to_char(date, 'YYYY-MM-DD') AS date_key, peak_rate, reserve_mw, supply_mw, peak_load_mw, indicator, source_url, created_at
+        FROM daily_peaks WHERE date = $1::date;
+      `,
+      [dateKey]
+    );
+    const row = result.rows[0] as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const num = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+    return {
+      date: String(row.date_key),
+      peakRate: Number(row.peak_rate),
+      reserveMw: num(row.reserve_mw),
+      supplyMw: num(row.supply_mw),
+      peakLoadMw: num(row.peak_load_mw),
+      indicator: row.indicator === null ? null : String(row.indicator),
+      sourceUrl: String(row.source_url),
+      createdAt: new Date(row.created_at as string).toISOString()
+    };
   }
 
   async hasNotified(key: string): Promise<boolean> {
