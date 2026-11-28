@@ -9,6 +9,9 @@ export interface AppConfig {
   databaseInitRetryDelayMs: number;
   dataFile: string;
   sourceUrls: string[];
+  /** 台灣中繼站金鑰（TAIPOWER_RELAY_TOKEN）；海外主機透過中繼站抓台電時使用 */
+  relayToken: string | null;
+  sourceTimeoutMs: number;
   nodeEnv: string;
   /** n8n 通知中心的 Webhook 網址；沒設就不發通知 */
   notifyWebhookUrl: string | null;
@@ -19,7 +22,12 @@ export interface AppConfig {
   siteUrl: string;
 }
 
+// 台電自 2026-11-27 起擋海外 IP；東京主機先走 Cloud Run 台灣中繼站（以 IP 白名單放行），
+// 在台灣的主機中繼站會回 401，自動改抓台電原始網址。
+export const relaySourceUrl = "https://taipower-relay-937804833115.asia-east1.run.app/opendata/d006020/001.json";
+
 const defaultSourceUrls = [
+  relaySourceUrl,
   "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json",
   "https://www.taipower.com.tw/d006/loadGraph/loadGraph/data/loadpara.json",
   "https://www.taipower.com.tw/2289/2363/2367/2368/10266/normalPost",
@@ -99,6 +107,8 @@ export function loadConfig(): AppConfig {
     databaseInitRetryDelayMs: numberFromEnv("DATABASE_INIT_RETRY_DELAY_MS", 1000),
     dataFile: process.env.DATA_FILE?.trim() || "data/reserve-readings.json",
     sourceUrls: listFromEnv("TAIPOWER_SOURCE_URLS", defaultSourceUrls),
+    relayToken: process.env.TAIPOWER_RELAY_TOKEN?.trim() || null,
+    sourceTimeoutMs: numberFromEnv("TAIPOWER_SOURCE_TIMEOUT_MS", 20_000),
     nodeEnv: process.env.NODE_ENV?.trim() || "development",
     notifyWebhookUrl: process.env.NOTIFY_WEBHOOK_URL?.trim() || null,
     notifyWebhookToken: process.env.NOTIFY_WEBHOOK_TOKEN?.trim() || null,

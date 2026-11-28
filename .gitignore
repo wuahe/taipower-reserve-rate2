@@ -6,3 +6,6 @@ public/low.js
 .env
 .DS_Store
 npm-debug.log*
+
+# Taiwan relay token (never commit)
+relay.env

@@ -114,3 +114,15 @@ function withDatabaseEnv(values: Record<string, string>, run: () => void): void 
     }
   }
 }
+
+test("loadConfig tries the Taiwan relay before the official Taipower URL by default", () => {
+  const saved = process.env.TAIPOWER_SOURCE_URLS;
+  delete process.env.TAIPOWER_SOURCE_URLS;
+  try {
+    const config = loadConfig();
+    assert.match(config.sourceUrls[0], /taipower-relay-.*\.run\.app\/opendata\/d006020\/001\.json$/);
+    assert.equal(config.sourceUrls[1], "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json");
+  } finally {
+    if (saved !== undefined) process.env.TAIPOWER_SOURCE_URLS = saved;
+  }
+});
