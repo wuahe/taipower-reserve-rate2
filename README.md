@@ -93,27 +93,25 @@ npm start
 
 未設定資料庫時，資料會存到 `data/reserve-readings.json`。
 
-## Zeabur 部署
+## 部署
 
-1. 將此專案推到 GitHub。
-2. 在 Zeabur 建立 Project，加入 Node.js Service。
-3. 在同一個 Project 加入 PostgreSQL Service。
-4. 確認 Node.js Service 有 PostgreSQL 自動注入變數。
-5. Zeabur 依照 `package.json` 執行 build 與 start。
+部署在東京主機的 Dokploy：app `taipower-rate2`（Nixpacks 建置，連接埠 3000），同一個 Dokploy 專案裡有 PostgreSQL 服務 `taipower-db`。Dokploy 監看 `main` 分支，合併 PR 後約 2 分鐘自動上線。
 
-建議環境變數：
+環境變數要從 Dokploy 後台或 Dokploy API 修改，改完要重新部署。不要直接改 Dokploy 自己的資料庫，因為環境變數在裡面是加密存放的。
+
+目前設定的環境變數：`NODE_ENV`、`TZ`、`DATABASE_URL`、`NOTIFY_WEBHOOK_URL`、`NOTIFY_WEBHOOK_TOKEN`。其他可用的變數：
 
 | 變數 | 建議值 | 說明 |
 | --- | --- | --- |
 | `NODE_ENV` | `production` | 正式環境。 |
+| `DATABASE_URL` | `postgresql://…` | PostgreSQL 連線字串；沒設時改存本機 JSON 檔。 |
 | `COLLECT_INTERVAL_MS` | `600000` | 每 10 分鐘抓一次。 |
-| `DATABASE_SSL` | `false` | Zeabur 內部 PostgreSQL 通常不需要 SSL。 |
+| `DATABASE_SSL` | `false` | 同一台主機的 PostgreSQL 不需要 SSL；連線字串含 `sslmode=require` 時會自動開啟。 |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `3000` | 資料庫連線逾時。 |
 | `DATABASE_INIT_MAX_ATTEMPTS` | `3` | 啟動時資料庫連線重試次數。 |
 | `DATABASE_INIT_RETRY_DELAY_MS` | `1000` | 啟動時資料庫重試間隔。 |
+| `NOTIFY_WEBHOOK_URL`、`NOTIFY_WEBHOOK_TOKEN` | n8n 通知中心 | 低備轉通知；沒設就不發。 |
 | `TAIPOWER_RELAY_TOKEN` | 中繼站金鑰 | 選填；不在中繼站 IP 白名單的海外主機才需要。 |
-
-資料庫連線會優先使用 Zeabur 自動注入的分項變數，例如 `POSTGRES_HOST`、`POSTGRES_USERNAME`、`POSTGRES_PASSWORD`、`POSTGRES_DATABASE`。若沒有分項變數，才使用 `DATABASE_URL`、`POSTGRES_URI` 或 `POSTGRES_CONNECTION_STRING`。
 
 ## 測試
 
